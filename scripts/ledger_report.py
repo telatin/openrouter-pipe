@@ -40,7 +40,7 @@ def month_bounds(month: str, tz_name: str) -> tuple[int, int]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--db-url", required=True)
+    parser.add_argument("--db-url", required=True, help="SQLAlchemy URL, or a path to a SQLite file")
     parser.add_argument("--month", default=datetime.datetime.now(tz=datetime.UTC).strftime("%Y-%m"), help="YYYY-MM")
     parser.add_argument("--tz", default="UTC", help="IANA zone deciding the month boundary")
     parser.add_argument("--detail", action="store_true", help="one line per request")
@@ -48,7 +48,8 @@ def main() -> int:
     args = parser.parse_args()
 
     start, end = month_bounds(args.month, args.tz)
-    ledger = CostLedger(create_engine(args.db_url))
+    db_url = args.db_url if "://" in args.db_url else f"sqlite:///{Path(args.db_url).expanduser().resolve()}"
+    ledger = CostLedger(create_engine(db_url))
     writer = csv.writer(sys.stdout)
     if args.detail:
         writer.writerow(LEDGER_ROW_FIELDS)
