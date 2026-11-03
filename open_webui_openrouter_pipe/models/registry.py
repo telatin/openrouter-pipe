@@ -21,7 +21,7 @@ import re
 import threading
 import time
 import weakref
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from contextvars import ContextVar
 from decimal import Decimal, InvalidOperation
 from functools import lru_cache
@@ -395,6 +395,8 @@ _ZDR_CREDENTIAL_RETENTION_SECONDS = 4 * 60 * 60
 _ZDR_LIVE_CREDENTIAL_CEILING = 64
 _BUILD_YIELD_EVERY = 64
 _REGISTRY_CATALOG_TIMEOUT_SECONDS = 15
+_LIST_SIZE_MEMORY = 24
+_LIST_SIZE_IDENTITIES = 4
 
 
 def _trim_credential_history(
@@ -473,6 +475,8 @@ class OpenRouterModelRegistry:
     _zdr_model_ids: set[str] | None = None
     _zdr_stamped_specs: dict[str, dict[str, Any]] | None = None
     _zdr_stamp_roster: set[str] | None = None
+    _list_sizes: ClassVar[dict[tuple[str, str], dict[str, deque[int]]]] = {}
+    _list_sizes_guard: ClassVar[threading.Lock] = threading.Lock()
     _zdr_rosters: ClassVar[dict[str, set[str]]] = {}
     _ZDR_KEY: ContextVar[str | None] = ContextVar(
         "owui_zdr_key_ctx",
@@ -921,6 +925,7 @@ class OpenRouterModelRegistry:
         cls._chat_catalog_norms = chat_catalog_norms
         cls._chat_content_digest = _content_digest(chat_catalog_norms, specs)
         ModelFamily.set_dynamic_specs(specs)
+        cls.record_list_size("chat", base_url, api_key, len(models))
 
     @classmethod
     def _record_refresh_success(cls, cache_seconds: int, api_key: str) -> None:
@@ -974,6 +979,25 @@ class OpenRouterModelRegistry:
         key = _fingerprint(api_key)
         cls._media_failure_counts.pop(key, None)
         _trim_credential_history(cls._media_failure_counts, key, None)
+
+    @staticmethod
+    def _list_identity(base_url: str, api_key: str) -> tuple[str, str]:
+        return str(base_url or "").rstrip("/"), _fingerprint(api_key)
+
+    @classmethod
+    def record_list_size(cls, name: str, base_url: str, api_key: str, size: int) -> None:
+        if size <= 0:
+            return
+        identity = cls._list_identity(base_url, api_key)
+        with cls._list_sizes_guard:
+            windows = cls._list_sizes.setdefault(identity, {})
+            windows.setdefault(name, deque(maxlen=_LIST_SIZE_MEMORY)).append(size)
+            _trim_credential_history(cls._list_sizes, identity, None, _LIST_SIZE_IDENTITIES)
+
+    @classmethod
+    def largest_recent_list_size(cls, name: str, base_url: str, api_key: str) -> int:
+        windows = cls._list_sizes.get(cls._list_identity(base_url, api_key), {})
+        return max(windows.get(name, ()), default=0)
 
     @staticmethod
     def _derive_features(

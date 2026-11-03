@@ -290,6 +290,20 @@ __KEEP_WHAT_STILL_FITS__
                 plugins.append(cfg)
                 body["plugins"] = plugins
 
+            any_fusion_disabled = any(
+                isinstance(p, dict) and p.get("id") == "fusion" and p.get("enabled") is False
+                for p in plugins
+            )
+
+            if not is_fusion and not any_fusion_disabled:
+                tools = body.get("tools")
+                if tools is None:
+                    tools = []
+                if isinstance(tools, list) and not any(
+                    isinstance(t, dict) and t.get("type") == "openrouter:fusion" for t in tools
+                ):
+                    body["tools"] = [*tools, {"type": "openrouter:fusion"}]
+
             if uv.FUSION_FORCE_TOOL_CALL:
                 # Force Fusion by requiring a tool call, exactly as OpenRouter
                 # documents. On the openrouter/fusion alias Fusion is the only
@@ -298,10 +312,6 @@ __KEEP_WHAT_STILL_FITS__
                 # documented behaviour). Skip when the caller already chose a tool,
                 # a legacy function_call is present, or a Fusion plugin is disabled.
                 tc_unset = ("tool_choice" not in body) or (body.get("tool_choice") is None)
-                any_fusion_disabled = any(
-                    isinstance(p, dict) and p.get("id") == "fusion" and p.get("enabled") is False
-                    for p in plugins
-                )
                 if tc_unset and "function_call" not in body and not any_fusion_disabled:
                     body["tool_choice"] = "required"
             return body

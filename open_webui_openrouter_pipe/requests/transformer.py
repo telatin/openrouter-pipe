@@ -1603,7 +1603,7 @@ async def transform_messages_to_input(
         temporary_chat = is_temporary_chat(chat_id) if temporary_chat is None else temporary_chat
         _set_memo_writes(not temporary_chat)
         memo_owner = _memo_owner_key(user_obj)
-        request_memo: dict[tuple[str, str], tuple[str | None, bytes, str]] = {}
+        request_memo: dict[str, tuple[str | None, bytes, str]] = {}
 
         async def _remote_limit_bytes() -> int:
             return (
@@ -2069,11 +2069,7 @@ async def transform_messages_to_input(
                         elif is_http_or_https_url(url) and not owui_internal:
                             memo_key = (chat_id, url) if chat_id else None
                             transfer_refused: dict[str, str] = {}
-                            remembered = (
-                                request_memo.get(memo_key)
-                                if mode == "reuse" and memo_key is not None
-                                else None
-                            )
+                            remembered = request_memo.get(url)
                             if mode == "reuse" and not temporary_chat and remembered is None:
                                 if (
                                     memo_key is not None
@@ -2185,8 +2181,8 @@ async def transform_messages_to_input(
                                         "inline_untyped",
                                         subject=loggable_link(url),
                                     )
-                                if mode == "reuse" and memo_key is not None:
-                                    request_memo[memo_key] = (
+                                if mode == "reuse":
+                                    request_memo[url] = (
                                         memo_owner,
                                         downloaded["data"],
                                         downloaded.get("mime_type") or "",
